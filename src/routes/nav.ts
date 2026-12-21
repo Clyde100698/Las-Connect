@@ -12,6 +12,7 @@ const library: NavItem = { to: '/library', label: 'Library', icon: 'library' }
 const create: NavItem = { to: '/create', label: 'Create', icon: 'create' }
 const classes: NavItem = { to: '/classes', label: 'Classes', icon: 'classes' }
 const review: NavItem = { to: '/review', label: 'Approve', icon: 'review' }
+const lessons: NavItem = { ...review, label: 'Lessons' }
 const submissions: NavItem = { to: '/submissions', label: 'Answers', icon: 'submissions' }
 const work: NavItem = { to: '/my-work', label: 'My Work', icon: 'work' }
 const offline: NavItem = { to: '/offline', label: 'Offline', icon: 'offline' }
@@ -24,14 +25,14 @@ const more: NavItem = { to: '/more', label: 'More', icon: 'more' }
 export function navFor(role: Role, isHead: boolean): NavItem[] {
   if (role === 'learner') return [home, library, work, offline]
   if (role === 'teacher') return [home, classes, submissions, create, ...(isHead ? [review] : []), library]
-  return [home, review, school, users, library, reports]
+  return [home, lessons, school, users, library, reports]
 }
 
 /** Bottom tabs on phones: five at most. The rest are on the More screen. */
 export function phoneTabs(role: Role): NavItem[] {
   if (role === 'learner') return [home, library, work, offline]
   if (role === 'teacher') return [home, classes, submissions, create, more]
-  return [home, review, school, users, more]
+  return [home, lessons, school, users, more]
 }
 
 export function moreItems(role: Role, isHead: boolean): NavItem[] {

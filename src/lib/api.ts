@@ -458,7 +458,7 @@ export interface SchoolReport {
   no_section: number
   no_teacher: number
   sections: { id: string; name: string; grade: Grade; learners: number; sheets: number; sent: number; waiting: number }[]
-  subjects: { id: string; name: string; color: string; published: number; pending: number }[]
+  subjects: { id: string; name: string; color: string; head_id: string | null; published: number; pending: number }[]
 }
 
 export async function schoolReport(): Promise<SchoolReport> {

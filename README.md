@@ -4,6 +4,8 @@ Learning Activity Sheets (LAS) for the whole of Raymundo T. Tongson National Hig
 
 It is a web app that installs on a phone (PWA). LAS CONNECT is a school-managed learning tool. It is not an official DepEd system.
 
+**For school staff:** a step-by-step guide with pictures, for every user and for test day, is in [docs/LAS-CONNECT-testing-guide.pdf](docs/LAS-CONNECT-testing-guide.pdf).
+
 **Contents:** [Supabase setup](#1-set-up-supabase-10-minutes) · [Deploy](#2-deploy) · [School setup](#3-set-up-the-school) · [Administrator](#4-administrator-guide) · [Subject head](#5-subject-head-guide) · [Teacher](#6-teacher-guide) · [Learner](#7-learner-guide) · [New school year](#8-new-school-year) · [Testing](#9-test-accounts) · [Backup](#10-backup-and-restore) · [Limits](#11-assumptions-and-known-limits) · [Ownership](#12-who-should-own-the-accounts) · [Developers](#13-for-developers)
 
 ## 1. Set up Supabase (10 minutes)
@@ -11,7 +13,7 @@ It is a web app that installs on a phone (PWA). LAS CONNECT is a school-managed 
 You need Node.js 20.19 or newer and a [Supabase](https://supabase.com) account.
 
 1. **Create a new project.** Choose a region near the Philippines, such as Singapore. Keep the database password somewhere safe.
-2. **Run the database file.** Open SQL Editor, paste all of [supabase/schema.sql](supabase/schema.sql) and run it once. It is made for an empty project. Do not run it on a project that already has the earlier two-class version. If you ran the four-quarter version, run [update-database.sql](supabase/update-database.sql) then [update-school-years.sql](supabase/update-school-years.sql), then [update-add-teachers.sql](supabase/update-add-teachers.sql), once each, instead.
+2. **Run the database file.** Open SQL Editor, paste all of [supabase/schema.sql](supabase/schema.sql) and run it once. It is made for an empty project. Do not run it on a project that already has the earlier two-class version. If you ran the four-quarter version, run [update-database.sql](supabase/update-database.sql) then [update-school-years.sql](supabase/update-school-years.sql), then [update-add-teachers.sql](supabase/update-add-teachers.sql), then [update-teacher-subjects.sql](supabase/update-teacher-subjects.sql), then [update-subject-heads.sql](supabase/update-subject-heads.sql), once each, instead. If you already ran some of them, run the rest in the same order. Each one can safely be run again.
 3. **Set the staff code.** The first administrator signs up with it. Keep it private. Choose your own:
 
    ```sql
@@ -53,15 +55,15 @@ The administrator's Home screen lists most of these steps until the school is ru
 3. **Add the sections** (School > Sections > Add sections). Type many at once, one name on each line. Every section gets a class for each subject of its grade.
 4. **Add the teachers** (Users > Add teacher). Enter the name and email. The app fills in a temporary password. Choose **Create account** and give the teacher the message privately. At the first sign-in they choose their own password. If you turned email confirmation on, they first click the link in the email Supabase sends them.
 5. **Assign teachers.** Open a section and choose the teacher of each class, and the adviser.
-6. **Choose subject heads** (School > Subjects). A head approves the LAS of other teachers in that subject, so approvals do not all wait for the administrator.
+6. **Choose subject heads** (School > Subjects). Only the head of a subject approves its LAS. The administrator does not approve. Until a subject has a head, its LAS wait, and Home shows it under Needs attention.
 7. **Give out class codes.** Choose **Print all class codes** for one page per section with its QR code, or let advisers show the code on their own Home screen.
 
 ## 4. Administrator guide
 
 | To do this | Go to |
 |---|---|
-| Approve or return a LAS | Approve > Open and review |
-| Take down a LAS | Approve > Published > Archive. It cannot be published again. Answers are kept. |
+| See which LAS wait for a head | Lessons > Pending |
+| Take down a LAS | Lessons > Published > Archive. It cannot be published again. Answers are kept. |
 | Move a learner to another section | Users, then change Section |
 | Add a teacher | Users > Add teacher |
 | A teacher forgot their password | They choose **Forgot password?** on the sign-in screen |
@@ -84,13 +86,13 @@ You have an extra **Approve** screen (on a phone: More > Approve) with the LAS o
 1. Choose **Open and review** and read the LAS as learners will see it.
 2. Choose **Approve & Publish**, or **Return** with a comment that says what to fix.
 
-Your own LAS go to the administrator. Nobody approves their own work as head.
+Your own LAS in your subject is published as soon as you submit it. The database records you as its reviewer.
 
 ## 6. Teacher guide
 
 **Make a LAS**
 1. Open **Create**, then **Type a LAS** or **Upload PDF** (up to 10 MB).
-2. Tap your class to fill in the subject and grade, then complete the form.
+2. Choose your class under **Subject and grade**. Only the subjects and grades you teach are listed. Then complete the form.
 3. For a typed LAS, the buttons add headings, lists and math. The preview shows what learners will see.
 4. Choose **Save Draft** to continue later, or **Submit for Review**.
 
@@ -106,6 +108,16 @@ Choose **Reopen for learner** on checked work to let the learner change it.
 **See an old class:** open **Classes** and choose the school year.
 
 **See a whole class:** open **Classes** and choose one. Every learner is a row and every sheet a column. A dash means nothing was sent. **Export CSV** gives you a class record for the term. The current term opens first.
+
+**When a class changes teacher** (the administrator changes it in School > the section):
+- The new teacher sees the whole class at once: past answers, scores and the class record, and checks what is still waiting.
+- The previous teacher no longer sees that class. Scores they gave stay, and the class record still shows them.
+- LAS made by the previous teacher stay published and keep working for every section of that grade.
+- The previous teacher can still edit their drafts of that subject, but cannot start new ones for it.
+- For a substitute, change the teacher for those weeks, then change it back. Only one teacher can check a class at a time.
+- A new school year copies the teachers to the new sections. Closed years stay with the teacher who taught them.
+
+Who approved or returned a LAS is recorded by the database and shown on the LAS. Who scored each answer is recorded too.
 
 **If you are an adviser,** your section's class code and QR are on your Home screen.
 

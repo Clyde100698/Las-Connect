@@ -6,10 +6,10 @@ Whole-school version, tested on December 20, 2026 with the production build in d
 
 | What | Result |
 |---|---|
-| Database access rules (who can read or change what) | 148 of 148 pass |
-| Updating an older database step by step to terms, names, school years and teacher accounts: same access rules, same structure as a new install | 148 of 148 pass |
+| Database access rules (who can read or change what) | 161 of 161 pass |
+| Updating an older database step by step to terms, names, school years, teacher accounts, own-class LAS and subject heads: same access rules, same structure as a new install | 161 of 161 pass |
 | Terms and names: school year on every Home, term dates, correcting a name, search by last name | 25 of 25 pass |
-| Teaching: create, approve by subject head, publish, answer, check, class record, CSV, reopen, archive | 55 of 55 pass |
+| Teaching: create, approve by subject head, head publishes own LAS, administrator only archives, answer, check, class record, CSV, reopen | 59 of 59 pass |
 | Offline: downloads, drafts, sending later, lost replies, late work, expired session, shared phone | 42 of 42 pass |
 | Accounts, class codes, learner screens, Library, search, every screen at phone width | 63 of 63 pass |
 | School setup: roles, subjects, sections, class codes, QR, printing, teachers, advisers, moving learners | 29 of 29 pass |

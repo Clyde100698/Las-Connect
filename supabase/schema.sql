@@ -313,11 +313,44 @@ begin
   end if;
   new.updated_at := now();
   if new.status = 'published' and old.status is distinct from 'published' then new.published_at := now(); end if;
+  -- The person who approves or returns is recorded by the database, not by the app.
+  if auth.uid() is not null and new.status in ('published','returned') and new.status is distinct from old.status then
+    new.reviewed_by := auth.uid();
+    new.reviewed_at := now();
+  end if;
   return new;
 end $$;
 create trigger las_touch before update on public.las for each row execute function public.las_before_update();
 
+-- A subject head's own LAS is published when they submit it. Nobody else approves it; the administrator does not teach.
+create function public.las_head_publish() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'pending' and (tg_op = 'INSERT' or old.status is distinct from 'pending')
+     and auth.uid() = new.author_id and exists (select 1 from subjects where id = new.subject_id and head_id = new.author_id) then
+    new.status := 'published';
+    new.comment := null;
+    new.reviewed_by := new.author_id;
+    new.reviewed_at := now();
+    new.published_at := now();
+  end if;
+  return new;
+end $$;
+create trigger las_head_publish before insert or update of status on public.las for each row execute function public.las_head_publish();
+
+-- A teacher makes LAS only for a subject and grade they teach, this school year or the next.
+create function public.las_check_teaches() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if my_role() = 'teacher' and (tg_op = 'INSERT' or (new.subject_id, new.grade) is distinct from (old.subject_id, old.grade))
+     and not exists (select 1 from classes c join sections s on s.id = c.section_id join school_years y on y.name = s.school_year
+       where c.teacher_id = auth.uid() and c.subject_id = new.subject_id and s.grade = new.grade and y.status <> 'closed') then
+    raise exception 'You can only make a LAS for a subject and grade you teach.';
+  end if;
+  return new;
+end $$;
+create trigger las_teaches before insert or update of subject_id, grade on public.las for each row execute function public.las_check_teaches();
+
 -- ===== Audit triggers =====
+
 create function public.audit_las() returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if tg_op = 'INSERT' then
@@ -470,7 +503,7 @@ begin
         (select count(*) from submissions x where x.section_id = sec.id and x.status = 'submitted') waiting
       from sections sec where sec.active) q),
     'subjects', (select coalesce(jsonb_agg(q order by q.name), '[]') from (
-      select s.id, s.name, s.color,
+      select s.id, s.name, s.color, s.head_id,
         (select count(*) from las l where l.subject_id = s.id and l.status = 'published') published,
         (select count(*) from las l where l.subject_id = s.id and l.status = 'pending') pending
       from subjects s where s.active) q));
@@ -580,6 +613,8 @@ grant execute on function public.my_role(), public.my_section(), public.my_grade
   public.open_school_year(text), public.delete_school_year(text),
   public.set_terms(text,date[]), public.add_teacher(text,text,text), public.password_changed() to authenticated;
 
+revoke execute on function public.las_check_teaches(), public.las_head_publish() from authenticated;
+
 -- ===== Row level security. "(select f())" runs once per query, not once per row. =====
 alter table public.profiles enable row level security;
 alter table public.subjects enable row level security;
@@ -621,14 +656,18 @@ create policy las_select on public.las for select using (
   )
 );
 create policy las_insert on public.las for insert
-  with check ((select my_role()) = 'teacher' and author_id = (select auth.uid()) and status in ('draft','pending'));
+  with check ((select my_role()) = 'teacher' and author_id = (select auth.uid())
+    and (status in ('draft','pending') or (status = 'published' and subject_id = any((select my_headed())::uuid[]))));
 create policy las_author_update on public.las for update
   using ((select my_role()) = 'teacher' and author_id = (select auth.uid()) and status in ('draft','pending','returned'))
-  with check (author_id = (select auth.uid()) and status in ('draft','pending'));
+  with check (author_id = (select auth.uid())
+    and (status in ('draft','pending') or (status = 'published' and subject_id = any((select my_headed())::uuid[]))));
 create policy las_head_update on public.las for update
   using (subject_id = any((select my_headed())::uuid[]) and author_id <> (select auth.uid()) and status in ('pending','published'))
   with check (subject_id = any((select my_headed())::uuid[]) and author_id <> (select auth.uid()) and status in ('published','returned','archived'));
-create policy las_admin_update on public.las for update using ((select my_role()) = 'admin') with check ((select my_role()) = 'admin');
+-- The administrator does not approve or return LAS, but can take down a published one.
+create policy las_admin_update on public.las for update using ((select my_role()) = 'admin' and status = 'published')
+  with check ((select my_role()) = 'admin' and status = 'archived');
 create policy las_author_delete on public.las for delete
   using ((select my_role()) = 'teacher' and author_id = (select auth.uid()) and status in ('draft','pending','returned'));
 create policy las_admin_delete on public.las for delete using ((select my_role()) = 'admin');

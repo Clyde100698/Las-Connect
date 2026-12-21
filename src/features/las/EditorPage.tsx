@@ -1,18 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { SubjectName } from '../../components/Cloth'
 import { useFeedback } from '../../components/feedback'
 import { Badge, Button, Card, EmptyState, Field, PageTitle, QueryView, SkeletonList, Tabs } from '../../components/ui'
-import { getLas, insertLas, myClasses, removeFile, updateLas, uploadPdf, type LasInput } from '../../lib/api'
+import { getLas, insertLas, lasNames, myClasses, removeFile, updateLas, uploadPdf, type LasInput } from '../../lib/api'
 import { formatSize, formatTime } from '../../lib/dates'
 import { friendlyError, isNetworkError } from '../../lib/errors'
-import { gradeLabel, GRADES, LAS_STATUS, NOT_ALLOWED } from '../../lib/labels'
+import { gradeLabel, LAS_STATUS, NOT_ALLOWED } from '../../lib/labels'
 import type { Grade, Las, LasKind } from '../../lib/types'
 import { validateLas, validatePdf, type LasForm, type LasFormErrors } from '../../lib/validators'
 import { useDebounced } from '../../lib/useDebounced'
 import { useSubjects } from '../../lib/useSubjects'
 import { useUser } from '../auth/AuthProvider'
+import { useHeadedSubjects } from '../auth/useIsHead'
 import { MarkdownField } from './MarkdownField'
 
 const Markdown = lazy(() => import('../../components/Markdown'))
@@ -67,9 +67,20 @@ function EditorForm({ initial }: { initial: Las | null }) {
   const [saved, setSaved] = useState<string | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const { subjects } = useSubjects()
+  const headed = useHeadedSubjects()
+  // A head's own LAS is published at once. Nobody else approves it.
+  const publishes = !!form.subject_id && headed.includes(form.subject_id)
   const classes = useQuery({ queryKey: ['submissions', 'classes'], queryFn: myClasses })
-  // One button for each subject and grade this teacher handles.
-  const presets = [...new Map((classes.data ?? []).map((c) => [c.subject_id + c.grade, c])).values()]
+  const reviewer = useQuery({ queryKey: ['names', 'las', row?.id], queryFn: () => lasNames([row?.id ?? '']), enabled: !!row?.comment })
+  // Each subject and grade this teacher teaches. The database refuses any other.
+  const presets = [...new Map((classes.data ?? []).map((c) => [`${c.subject_id}|${c.grade}`, c])).values()]
+    .sort((x, y) => x.subject_name.localeCompare(y.subject_name) || x.grade - y.grade)
+  const choices = presets.map((c) => ({ value: `${c.subject_id}|${c.grade}`, label: `${c.subject_name}, ${gradeLabel(c.grade)}` }))
+  // A LAS made before a class moved to someone else keeps its subject and grade.
+  if (form.subject_id && form.grade && !choices.some((o) => o.value === `${form.subject_id}|${form.grade}`)) {
+    const name = subjects.find((x) => x.id === form.subject_id)?.name ?? 'Subject'
+    choices.push({ value: `${form.subject_id}|${form.grade}`, label: `${name}, ${gradeLabel(Number(form.grade) as Grade)}` })
+  }
   const preview = useDebounced(form.body_md, 250)
   const fileInput = useRef<HTMLInputElement>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -146,6 +157,7 @@ function EditorForm({ initial }: { initial: Las | null }) {
       requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
       return
     }
+    if (status === 'pending' && publishes && !(await confirm({ title: 'Publish now?', body: 'You head this subject, so your LAS is published right away. Learners will see it, and it cannot be edited after.', confirm: 'Publish' }))) return
     setSaving(status)
     try {
       const changed = kind === 'typed' || !!file
@@ -170,7 +182,9 @@ function EditorForm({ initial }: { initial: Las | null }) {
       queryClient.setQueryData(['las-edit', result.id], result)
       void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'las-edit' })
       if (status === 'pending') {
-        toast('Submitted for review')
+        toast(result.status === 'published' ? 'Published'
+          : subjects.find((x) => x.id === result.subject_id)?.head_id ? 'Submitted for review'
+          : 'Submitted. It waits until the administrator chooses a head for this subject.')
         navigate('/create')
       } else {
         setSaved(formatTime(new Date()))
@@ -193,7 +207,7 @@ function EditorForm({ initial }: { initial: Las | null }) {
       <PageTitle title={row ? 'Edit LAS' : 'New LAS'}>{row && <Badge {...LAS_STATUS[row.status]} />}</PageTitle>
       {row?.comment && (
         <div className="mb-4 rounded-2xl bg-danger-soft p-4">
-          <p className="font-semibold text-danger">Reviewer comment</p>
+          <p className="font-semibold text-danger">{reviewer.data?.[row.id]?.reviewer_name ? `Returned by ${reviewer.data[row.id].reviewer_name}` : 'Reviewer comment'}</p>
           <p className="whitespace-pre-wrap">{row.comment}</p>
         </div>
       )}
@@ -207,31 +221,13 @@ function EditorForm({ initial }: { initial: Las | null }) {
           <Field label="Title" error={errors.title} className="col-span-2 md:col-span-6">
             {(p) => <input {...p} className="control" maxLength={150} value={form.title} onChange={(e) => set({ title: e.target.value })} />}
           </Field>
-          {presets.length > 0 && !row && (
-            <div role="group" aria-label="My classes" className="flex flex-wrap items-center gap-2 col-span-2 md:col-span-6">
-              <span className="text-muted">For my class in</span>
-              {presets.map((c) => (
-                <button key={c.subject_id + c.grade} type="button" aria-pressed={form.subject_id === c.subject_id && form.grade === String(c.grade)}
-                  onClick={() => set({ subject_id: c.subject_id, grade: String(c.grade) })}
-                  className="min-h-[2.75rem] rounded-xl bg-sunken px-4 font-semibold hover:bg-brand-soft aria-pressed:bg-brand aria-pressed:text-brand-ink">
-                  <SubjectName subject={{ name: c.subject_name, short: `${c.short} ${c.grade}`, color: c.color }} />
-                </button>
-              ))}
-            </div>
-          )}
-          <Field label="Subject" error={errors.subject_id} className="col-span-2 md:col-span-3">
+          <Field label="Subject and grade" error={errors.subject_id ?? errors.grade} className="col-span-2 md:col-span-4"
+            hint={classes.data && presets.length === 0 ? 'You have no classes yet. The administrator assigns them in School.' : 'Only the subjects and grades you teach.'}>
             {(p) => (
-              <select {...p} className="control" value={form.subject_id} onChange={(e) => set({ subject_id: e.target.value })}>
-                <option value="">Choose a subject</option>
-                {subjects.filter((s) => s.id === form.subject_id || (s.active && (!form.grade || s.grades.includes(Number(form.grade) as Grade)))).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-            )}
-          </Field>
-          <Field label="Grade" error={errors.grade} className="md:col-span-3">
-            {(p) => (
-              <select {...p} className="control" value={form.grade} onChange={(e) => set({ grade: e.target.value })}>
-                <option value="">Choose a grade</option>
-                {GRADES.map((g) => <option key={g} value={g}>{gradeLabel(g)}</option>)}
+              <select {...p} className="control" value={form.subject_id && form.grade ? `${form.subject_id}|${form.grade}` : ''}
+                onChange={(e) => { const [subject_id = '', grade = ''] = e.target.value.split('|'); set({ subject_id, grade }) }}>
+                <option value="">Choose your class</option>
+                {choices.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             )}
           </Field>
@@ -296,7 +292,7 @@ function EditorForm({ initial }: { initial: Las | null }) {
         {failed && <p role="alert" className="font-medium text-danger">{failed}</p>}
         <div className="flex flex-wrap items-center gap-3 lg:sticky lg:bottom-4 lg:z-20 lg:rounded-2xl lg:bg-surface lg:p-3 lg:shadow-xl lg:ring-1 lg:ring-line">
           <Button variant="secondary" busy={saving === 'draft'} onClick={() => void save('draft')}>Save Draft</Button>
-          <Button busy={saving === 'pending'} onClick={() => void save('pending')}>Submit for Review</Button>
+          <Button busy={saving === 'pending'} onClick={() => void save('pending')}>{publishes ? 'Publish' : 'Submit for Review'}</Button>
           <p aria-live="polite" className="text-muted">{saved ? `Saved at ${saved}` : dirty ? 'Changes not saved' : ''}</p>
         </div>
       </fieldset>

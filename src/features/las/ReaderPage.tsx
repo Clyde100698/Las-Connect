@@ -66,7 +66,7 @@ export default function ReaderPage() {
             <p className="text-sm text-muted">
               By {author}. Version {las.version}.
               {las.status === 'published' && las.published_at && ` Published ${formatDate(las.published_at)}.`}
-              {las.status === 'published' && las.reviewed_at && ` Reviewed by ${reviewer || 'the administrator'}, ${formatDateTime(las.reviewed_at)}.`}
+              {las.status === 'published' && las.reviewed_at && ` Reviewed by ${reviewer || 'the subject head'}, ${formatDateTime(las.reviewed_at)}.`}
             </p>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <OfflineControls id={id} published={las.status === 'published' && !gone} />

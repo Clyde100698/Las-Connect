@@ -1,13 +1,13 @@
 -- LAS CONNECT: the administrator creates teacher accounts with a temporary password (Users > Add teacher).
 -- The teacher chooses their own password at the first sign-in.
 -- ONLY for a project where update-school-years.sql was already run. New projects need only schema.sql.
--- SQL Editor > paste all > Run, once. If anything fails, nothing is changed. Your data is kept.
+-- SQL Editor > paste all > Run. It is safe to run again, also over the earlier version of this file. If anything fails, nothing is changed. Your data is kept.
 begin;
 
-alter table public.profiles add column must_change_password boolean not null default false;
+alter table public.profiles add column if not exists must_change_password boolean not null default false;
 
 -- Used for a moment while the administrator creates a teacher account. Nobody can read it; only the functions below use it.
-create table public.teacher_invites(
+create table if not exists public.teacher_invites(
   email text primary key check (email = lower(btrim(email)) and email ~ '^\S+@\S+\.\S+$' and char_length(email) <= 254),
   first_name text not null check (btrim(first_name) <> '' and char_length(first_name) <= 50),
   last_name text not null check (btrim(last_name) <> '' and char_length(last_name) <= 50),
@@ -16,6 +16,9 @@ create table public.teacher_invites(
 );
 alter table public.teacher_invites enable row level security;
 revoke all on public.teacher_invites from anon, authenticated;
+-- The earlier version let administrators read and delete codes. Nobody needs to now.
+drop policy if exists teacher_invites_select on public.teacher_invites;
+drop policy if exists teacher_invites_delete on public.teacher_invites;
 
 create or replace function public.handle_new_user() returns trigger language plpgsql security definer set search_path = public as $$
 declare
@@ -45,7 +48,7 @@ end $$;
 
 -- The administrator creates a teacher account. This returns a one-time code; the administrator's browser then signs the
 -- teacher up with it and a temporary password. Adding the same email again replaces the old code.
-create function public.add_teacher(p_email text, p_first text, p_last text) returns text language plpgsql security definer set search_path = public as $$
+create or replace function public.add_teacher(p_email text, p_first text, p_last text) returns text language plpgsql security definer set search_path = public as $$
 declare v_email text := lower(btrim(coalesce(p_email, ''))); v_code text;
 begin
   if my_role() is distinct from 'admin' then raise exception 'Not allowed'; end if;
@@ -61,7 +64,7 @@ begin
 end $$;
 
 -- Called after the teacher chose their own password.
-create function public.password_changed() returns void language sql security definer set search_path = public as $$
+create or replace function public.password_changed() returns void language sql security definer set search_path = public as $$
   update profiles set must_change_password = false where id = auth.uid() and must_change_password;
 $$;
 revoke execute on function public.add_teacher(text,text,text), public.password_changed() from public, anon;

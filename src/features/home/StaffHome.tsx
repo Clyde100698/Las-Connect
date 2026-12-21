@@ -79,18 +79,21 @@ export function AdminHome({ greeting }: { greeting: string }) {
   const activity = useQuery({ queryKey: ['activity', '', 8], queryFn: () => listActivity('', 8) })
   const { noDates } = useSchoolYear()
   const r = report.data
+  // Only a subject head approves. Without one, the LAS of that subject wait.
+  const noHead = r?.subjects.filter((s) => !s.head_id).reduce((n, s) => n + s.pending, 0) ?? 0
   return (
     <>
       <Lead greeting={greeting}>
-        <Waiting count={r?.las.pending ?? (r ? 0 : undefined)} label="LAS to approve" to="/review" action="Approve lessons" />
+        <Waiting count={r?.las.published ?? (r ? 0 : undefined)} label="LAS published" to="/review?tab=published" action="See lessons" />
         <Waiting count={r?.users.learner ?? (r ? 0 : undefined)} label={`learners in ${r?.sections.length ?? '–'} sections`} to="/school" action="Go to School" />
       </Lead>
       <SetupSteps />
-      {r && r.sections.length > 0 && (r.no_teacher + r.no_section > 0 || noDates) && (
+      {r && r.sections.length > 0 && (r.no_teacher + r.no_section + noHead > 0 || noDates) && (
         <Section title="Needs attention">
           <ul className="space-y-2">
             {noDates && <Fix to="/school?tab=year" count={3} text="terms have no dates yet" />}
             {r.no_teacher > 0 && <Fix to="/school" count={r.no_teacher} text="classes have no teacher" />}
+            {noHead > 0 && <Fix to="/school?tab=subjects" count={noHead} text={noHead === 1 ? 'LAS is waiting: its subject has no head' : 'LAS are waiting: their subject has no head'} />}
             {r.no_section > 0 && <Fix to="/users?role=learner&section=none" count={r.no_section} text="learners have no section" />}
           </ul>
         </Section>

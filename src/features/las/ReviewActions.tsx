@@ -9,7 +9,7 @@ import type { Las, LasSummary } from '../../lib/types'
 import { useUser } from '../auth/AuthProvider'
 import { useHeadedSubjects } from '../auth/useIsHead'
 
-/** Decisions on a LAS by an administrator or the head of its subject: publish or return when pending, archive when published. */
+/** The head of its subject publishes or returns a pending LAS. The head or the administrator can archive a published one. */
 export function ReviewActions({ las }: { las: LasSummary }) {
   const user = useUser()
   const headed = useHeadedSubjects()
@@ -21,9 +21,9 @@ export function ReviewActions({ las }: { las: LasSummary }) {
   const [comment, setComment] = useState('')
   const [error, setError] = useState<string>()
 
-  // A head never decides on their own LAS. The database enforces this too.
-  const allowed = user.role === 'admin' || (headed.includes(las.subject_id) && las.author_id !== user.id)
-  if (!allowed || (las.status !== 'pending' && las.status !== 'published')) return null
+  // A head never decides on their own LAS, and the administrator does not approve. The database enforces this too.
+  const head = headed.includes(las.subject_id) && las.author_id !== user.id
+  if (las.status === 'published' ? !head && user.role !== 'admin' : las.status !== 'pending' || !head) return null
 
   const apply = async (change: Partial<Las>, done: string) => {
     setBusy(true)
@@ -37,11 +37,10 @@ export function ReviewActions({ las }: { las: LasSummary }) {
       setBusy(false)
     }
   }
-  const reviewed = () => ({ reviewed_by: user.id, reviewed_at: new Date().toISOString() })
 
   const approve = async () => {
     if (await confirm({ title: 'Approve and publish?', body: `Learners will see "${las.title}" right away.`, confirm: 'Approve & Publish' })) {
-      await apply({ status: 'published', comment: null, ...reviewed() }, 'Published')
+      await apply({ status: 'published', comment: null }, 'Published')
     }
   }
   const archive = async () => {
@@ -57,7 +56,7 @@ export function ReviewActions({ las }: { las: LasSummary }) {
       return
     }
     setReturning(false)
-    await apply({ status: 'returned', comment: text, ...reviewed() }, 'Returned to the teacher')
+    await apply({ status: 'returned', comment: text }, 'Returned to the teacher')
   }
 
   if (las.status === 'published') return <Button variant="danger" busy={busy} onClick={() => void archive()}>Archive</Button>
